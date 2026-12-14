@@ -1,0 +1,50 @@
+name: Veracode - Invalid veracode.yml
+
+run-name: Veracode - Invalid veracode.yml - ${{ github.event.client_payload.workflow_name }}
+
+on:
+  repository_dispatch:
+    types: [veracode-invalid-config]
+
+jobs:
+  register:
+    uses: ./.github/workflows/veracode-check-run.yml
+    with:
+      check_run_name: ${{ github.workflow }}
+      head_sha: ${{ github.event.client_payload.sha }}
+      repository_owner: ${{ github.event.client_payload.repository.owner }}
+      repository_name: ${{ github.event.client_payload.repository.name }}
+      event_type: ${{ github.event.client_payload.event_type }}
+      github_token: ${{ github.event.client_payload.token }}
+      run_id: ${{ github.run_id }}
+      branch: ${{ github.event.client_payload.repository.branch }}
+      default_runs_on: ${{ github.event.client_payload.user_config.default_runs_on }}
+
+  veracode-invalid-config:
+    needs: [register]
+    runs-on: ${{ fromJSON(github.event.client_payload.user_config.default_runs_on) }}
+    name: Veracode - Invalid veracode.yml
+
+    steps:
+      # The problems are passed in an environment variable, not inlined in the script, so quotes in a message cannot break it
+      - name: Display veracode.yml problems
+        shell: bash
+        env:
+          CONFIG_PROBLEMS: ${{ toJSON(github.event.client_payload.user_config.config_problems) }}
+        run: |
+          printf '%s' "$CONFIG_PROBLEMS" > veracode-config-problems.json
+          echo "Veracode scans were not run because veracode.yml is invalid. Fix these problems and push again:"
+          if command -v jq > /dev/null; then
+            jq -r '.[] | "\(if .line then "\(.repository)/veracode.yml line \(.line), column \(.column)" else "merged veracode.yml setting \(.path)" end): [\(.severity)] \(.message)"' veracode-config-problems.json
+          else
+            cat veracode-config-problems.json
+          fi
+      - name: save results file
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: veracode-config-problems
+          path: veracode-config-problems.json
+      - name: Fail the check
+        shell: bash
+        run: exit 1
